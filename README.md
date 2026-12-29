@@ -80,6 +80,20 @@ c.Broker.SetWebhook(ctx, bot["id"].(string), irnoti.WebhookParams{URL: "https://
 - **Webhooks:** verify the **raw** body against `X-Irnoti-Signature: t=<unix>,v1=<hex>` (HMAC-SHA256 of `"<t>.<body>"` with your `whsec_…` key); signatures older than 5 minutes are rejected.
 - Bot-builder creation/configuration and verify settings are panel-only; Telegram broker bots can be managed through the API.
 
+## Reliability and API guarantees
+
+| Question | Today |
+|---|---|
+| Stable API versioning? | One version, `/v1`. No published deprecation policy yet. |
+| Automated API contract tests? | Partly: routes and methods are tested; request/response schemas are not. |
+| Are breaking changes managed? | No published notice period yet. Pin the SDK version. |
+| Same retry policy everywhere? | No. This SDK retries once, only calls that are safe to repeat. |
+| Rate limits per account, key, IP, service? | By client IP and endpoint, plus an optional daily quota per account. **Not** per access key. |
+| Webhook retry and replay? | Retry: yes, 6 attempts over about 8.5 hours. Replay: **no**. |
+| Published SLA / response time? | No. Live status: [irnoti.com/server-status](https://irnoti.com/server-status). |
+
+Details: **[docs/RELIABILITY.md](docs/RELIABILITY.md)**.
+
 Sibling SDKs: [Laravel](https://github.com/irnoti/laravel-sms-panel-api) · [Node.js](https://github.com/irnoti/node-sms-panel-api) · [Python](https://github.com/irnoti/python-sms-panel-api) · [Go](https://github.com/irnoti/go-sms-panel-api) · [PHP](https://github.com/irnoti/php-sms-panel-api). API reference: [irnoti.com/docs](https://irnoti.com/docs).
 
 MIT licensed.
