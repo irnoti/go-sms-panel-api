@@ -4,19 +4,21 @@ What you can and cannot rely on. Reviewed 2026-12-29; gaps are stated as gaps.
 
 ## Versioning
 
-- The API has one version, `v1`: `https://api.irnoti.com/v1/…`.
-- There is **no published deprecation or sunset policy** yet: no minimum notice period, and no `Deprecation`, `Sunset` or version response headers.
+- The API version is in the path: `https://api.irnoti.com/v1/…`.
+- Within `v1`, changes are additive. Removing or changing existing behaviour is announced **at least 6 months** ahead.
+- A route that is going away says so on every answer: `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) and `Link: <…>; rel="deprecation"` to the replacement. Log these headers if you call the API directly.
+- A security or legal fix can come sooner, and is announced as such.
 - The SDKs are versioned separately from the API, with [Semantic Versioning](https://semver.org/). See `CHANGELOG.md`.
 
 ## Contract tests
 
-- **Platform:** a test checks that every route an access key can call is in the API reference, and that the reference lists no route that does not exist.
+- **Platform:** tests check that the API reference matches the routes, that no request rule of a key-authenticated route becomes stricter or disappears, and that the answers of the main SMS and wallet endpoints keep their fields and types.
 - **SDKs:** tests with a fake transport run on every pull request and push to `main`.
-- **Not covered:** request and response **schemas** are not contract-tested, and the SDK tests do not call a live server.
+- **Not covered:** answers of other endpoints, webhook and push payloads, and inputs that are not validated by a schema; the SDK tests do not call a live server.
 
 ## Breaking changes
 
-There is no formal, published breaking-change process yet. To protect your integration:
+**Breaking** means a change that can stop a working integration: a removed route or field, a changed type or meaning, a new required input, a stricter rule, or a changed default. New routes, optional inputs, fields, event names and error codes are **not** breaking. To stay safe:
 
 - Pin a version (or a compatible range) of the SDK.
 - Read `CHANGELOG.md` before upgrading.
@@ -25,19 +27,14 @@ There is no formal, published breaking-change process yet. To protect your integ
 
 ## Retry policy
 
-**This SDK:** 1 extra attempt, **immediately** (no backoff), for network errors and `5xx`, only on `GET`s and on calls that carry an idempotency key. `429` is **not** retried. Default timeout: 15 seconds. 
-
-The policy is **not identical** across irnoti clients:
+**This SDK:** 1 extra attempt by default. A network error or `5xx` is retried **immediately**, only for `GET`/`HEAD`, or with an idempotency key on an endpoint that honors it (list below). A `429` whose `Retry-After` is 10 seconds or less is waited out and retried, for any call; a longer one is returned to you. Default timeout: 15 seconds. 
 
 | Client | Automatic retry |
 |---|---|
-| Server SDKs (PHP, Laravel, Node, Python, Go, Rust, .NET) | as above; .NET does not retry a timeout |
-| `laravel-sms-panel-api` | none by default; configured through Laravel's `Http::retry` |
+| Server SDKs (PHP, Laravel, Node, Python, Go, Rust, .NET) and `laravel-sms-panel-api` | as above |
 | Android and iOS SDKs | delivery and click reports are queued and retried later (network, `5xx`, `429`) |
 | WordPress plugin | none |
 | Webhooks sent by irnoti | 5 retries with backoff (see Webhooks) |
-
-For `429`, wait for `Retry-After` in your own code.
 
 ### Which calls can be repeated safely
 
@@ -50,7 +47,7 @@ The server de-duplicates an idempotency key **only** on these calls:
 - `POST /number-banks/send`
 - `POST /video/jobs`
 
-On any other write, the key is ignored by the server but still switches the SDK's automatic retry on, so **do not pass one there**: a retry could repeat the action. Keep keys short (60 characters or fewer) and derive them from your own data (order id and event), so your own retries reuse them.
+On any other write the server ignores the key, and the SDKs do not repeat such a call after a network error or `5xx`, key or not. Do not repeat it blindly yourself either. Keep keys short (60 characters or fewer) and derive them from your own data (order id and event), so your own retries reuse them.
 
 ## Rate limits
 
@@ -76,7 +73,7 @@ On any other write, the key is ignored by the server but still switches the SDK'
 - **Automatic disable:** 20 failed deliveries in a row switch the endpoint off. Turn it on again in the panel.
 - **Duplicates:** a retry has the same `X-Irnoti-Delivery` id. A slow handler can receive an event twice, so store the id and ignore repeats. Do not rely on ordering.
 - **Signature:** `X-Irnoti-Signature: t=<unix>,v1=<hex>`, signed again on every attempt.
-- **Replay:** **not available.** The panel lists the last 50 deliveries and can send a test event, but a past or failed delivery cannot be sent again. To recover, read the current state from the API (for example `GET /sms/messages/{id}`).
+- **Replay:** a delivered or failed delivery can be sent again from the panel (the delivery report of the webhook, among the last 50). It keeps the same id and payload, is signed again, and restarts the retry schedule. It is a panel action, not available to access keys. For older events, read the current state from the API (for example `GET /sms/messages/{id}`).
 
 ## SLA and response time
 

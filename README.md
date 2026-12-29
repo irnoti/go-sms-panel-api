@@ -74,7 +74,7 @@ c.Broker.SetWebhook(ctx, bot["id"].(string), irnoti.WebhookParams{URL: "https://
 
 - **Auth:** `Authorization: Bearer irn_live_…`. Use an `irn_test_…` key with `lineId: "sandbox"` to try sends for free. Keys carry scopes (`sms.send`, `sms.read`, `wallet.read`, `phonebook.read|write`, `bot.send|read`, `broker.read|write|request`, `verify.send|read`); a missing scope is a `403`.
 - **Money** is integer **Rial** returned as a **string** (`"1960"`) — never parse it into a float.
-- **Idempotency:** every send takes an idempotency key; retrying with the same key never sends twice (`replayed: true`). Automatic retries apply only to `GET`s and sends that carry a key.
+- **Idempotency:** every send takes an idempotency key; retrying with the same key never sends twice (`replayed: true`). Automatic retry rules: [docs/RELIABILITY.md](docs/RELIABILITY.md).
 - **Errors:** one error type carrying `status`, the API's machine `code` (`insufficient_balance`, `invalid_recipients`, `no_price`, … — empty for plain 401/403/404) and `details`, with helpers such as `isInsufficientBalance` / `isRateLimited` / `isUnauthenticated`.
 - **Limits:** send 600 req/min, pattern 1200 req/min per IP (`429` when exceeded).
 - **Webhooks:** verify the **raw** body against `X-Irnoti-Signature: t=<unix>,v1=<hex>` (HMAC-SHA256 of `"<t>.<body>"` with your `whsec_…` key); signatures older than 5 minutes are rejected.
@@ -84,12 +84,12 @@ c.Broker.SetWebhook(ctx, bot["id"].(string), irnoti.WebhookParams{URL: "https://
 
 | Question | Today |
 |---|---|
-| Stable API versioning? | One version, `/v1`. No published deprecation policy yet. |
-| Automated API contract tests? | Partly: routes and methods are tested; request/response schemas are not. |
-| Are breaking changes managed? | No published notice period yet. Pin the SDK version. |
-| Same retry policy everywhere? | No. This SDK retries once, only calls that are safe to repeat. |
+| Stable API versioning? | `/v1`. Breaking changes get at least 6 months' notice, with `Deprecation` and `Sunset` headers. |
+| Automated API contract tests? | Yes on the platform: routes, request schemas and the answers of the main endpoints. |
+| Are breaking changes managed? | Yes: 6 months' notice. Pin the SDK version. |
+| Same retry policy everywhere? | One rule for the server SDKs; mobile SDKs and webhooks have their own. This SDK retries once: safe calls, and a short `429`. |
 | Rate limits per account, key, IP, service? | By client IP and endpoint, plus an optional daily quota per account. **Not** per access key. |
-| Webhook retry and replay? | Retry: yes, 6 attempts over about 8.5 hours. Replay: **no**. |
+| Webhook retry and replay? | Retry: yes, 6 attempts over about 8.5 hours. Replay: yes, from the panel. |
 | Published SLA / response time? | No. Live status: [irnoti.com/server-status](https://irnoti.com/server-status). |
 
 Details: **[docs/RELIABILITY.md](docs/RELIABILITY.md)**.

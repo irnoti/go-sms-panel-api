@@ -54,7 +54,7 @@ type Option func(*Client)
 func WithBaseURL(u string) Option          { return func(c *Client) { c.baseURL = strings.TrimRight(u, "/") } }
 func WithHTTPClient(h *http.Client) Option { return func(c *Client) { c.http = h } }
 
-// WithRetries sets extra attempts for GETs and sends carrying an idempotency key (default 1).
+// WithRetries sets the number of extra attempts (default 1); see docs/RELIABILITY.md for what is retried.
 func WithRetries(n int) Option { return func(c *Client) { c.retries = n } }
 
 // New builds a client for an `irn_live_…` / `irn_test_…` key.
