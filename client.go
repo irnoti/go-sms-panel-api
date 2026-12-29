@@ -9,11 +9,19 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const DefaultBaseURL = "https://api.irnoti.com"
+
+// idempotentPaths are the only POST endpoints where the server deduplicates on Idempotency-Key.
+var idempotentPaths = regexp.MustCompile(`/v1/(sms/(send|pattern|sos)|project-sms/(send|pattern)|email/send|botbuilder/bots/[^/]+/(send|otp)|number-banks/send|video/jobs)(\?.*)?$`)
+
+// maxRetryAfter is the longest 429 Retry-After (seconds) the client waits for.
+const maxRetryAfter = 10
 
 // Object is a decoded JSON object.
 type Object = map[string]any
@@ -46,7 +54,7 @@ type Option func(*Client)
 func WithBaseURL(u string) Option          { return func(c *Client) { c.baseURL = strings.TrimRight(u, "/") } }
 func WithHTTPClient(h *http.Client) Option { return func(c *Client) { c.http = h } }
 
-// WithRetries sets extra attempts for GETs and sends carrying an idempotency key (default 1).
+// WithRetries sets the number of extra attempts (default 1); see docs/RELIABILITY.md for what is retried.
 func WithRetries(n int) Option { return func(c *Client) { c.retries = n } }
 
 // New builds a client for an `irn_live_…` / `irn_test_…` key.
@@ -114,11 +122,10 @@ func (c *Client) do(ctx context.Context, method, path string, o reqOpts, out any
 		payload, contentType = b, "application/json"
 	}
 
+	// A network error or 5xx leaves the outcome unknown: only calls safe to repeat are sent again.
 	_, idem := o.headers["Idempotency-Key"]
-	attempts := 1
-	if method == http.MethodGet || idem {
-		attempts += c.retries
-	}
+	repeatable := method == http.MethodGet || (idem && idempotentPaths.MatchString(u))
+	attempts := 1 + c.retries
 	var lastErr error
 	for i := 0; i < attempts; i++ {
 		req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(payload))
@@ -135,12 +142,25 @@ func (c *Client) do(ctx context.Context, method, path string, o reqOpts, out any
 		}
 		res, err := c.http.Do(req)
 		if err != nil {
+			if !repeatable {
+				return err
+			}
 			lastErr = err
 			continue
 		}
 		raw, _ := io.ReadAll(res.Body)
 		res.Body.Close()
-		if res.StatusCode >= 500 && i < attempts-1 {
+		// A rate-limited request never ran, so any method may be sent again.
+		if after, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && res.StatusCode == http.StatusTooManyRequests && after >= 0 && after <= maxRetryAfter && i < attempts-1 {
+			lastErr = parseError(res.StatusCode, raw)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(after) * time.Second):
+			}
+			continue
+		}
+		if res.StatusCode >= 500 && repeatable && i < attempts-1 {
 			lastErr = parseError(res.StatusCode, raw)
 			continue
 		}
